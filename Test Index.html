@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Project Finance Dashboard</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;background:#f2f4f7;color:#20252b}
+    #gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:22px}
+    .card{width:min(460px,100%);background:#fff;border:1px solid #e2e6eb;border-radius:16px;padding:30px;text-align:center;box-shadow:0 12px 36px #1b27331a}
+    .mark{width:58px;height:58px;border-radius:14px;background:#f4c400;margin:0 auto 16px;display:grid;place-items:center;font-size:24px;font-weight:900}
+    h1{font-size:22px;margin:0 0 9px}p{color:#68717d;line-height:1.6;font-size:13px}
+    button{border:0;border-radius:8px;background:#f4c400;padding:13px 20px;font-weight:700;cursor:pointer;font-size:14px}
+    button:disabled{opacity:.5;cursor:wait}#status{min-height:22px;margin-top:15px;color:#a13b2d;font-size:12px}
+    #frameWrap{display:none;height:100vh;width:100vw}iframe{border:0;width:100%;height:100%;background:#fff}
+  </style>
+</head>
+<body>
+  <section id="gate"><div class="card"><div class="mark">PF</div><h1>Project Finance Dashboard</h1>
+    <p>Masuk menggunakan akun Google. Sistem akan menentukan akses Admin atau Viewer secara otomatis.</p>
+    <button id="loginBtn">Masuk dengan Google</button><div id="status"></div>
+  </div></section>
+  <main id="frameWrap"><iframe id="dashboardFrame" title="Project Finance Dashboard" allow="clipboard-read; clipboard-write"></iframe></main>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+
+    const firebaseConfig = {
+      apiKey: 'AIzaSyCjMIG6DVj4llsUvr2Gpe0uP3MMTxLJfg4',
+      authDomain: 'project-finance-monitoring.firebaseapp.com',
+      projectId: 'project-finance-monitoring',
+      appId: '1:472822208939:web:38640cb1ea29c93a615aee'
+    };
+    const APPS_SCRIPT_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_EXEC_URL_HERE';
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({prompt:'select_account'});
+    const status = document.getElementById('status');
+    const loginBtn = document.getElementById('loginBtn');
+    const frame = document.getElementById('dashboardFrame');
+    let currentIdToken = '';
+    let currentFirebaseUser = null;
+    let frameReady = false;
+
+    function showDashboard(token){
+      currentIdToken = token;
+      document.getElementById('gate').style.display='none';
+      document.getElementById('frameWrap').style.display='block';
+      if (!frame.src) frame.src = APPS_SCRIPT_URL;
+      if (frameReady) sendToken();
+    }
+    function sendToken(){
+      if (!currentIdToken || !frame.contentWindow) return;
+      frame.contentWindow.postMessage({type:'PF_FIREBASE_TOKEN',idToken:currentIdToken}, '*');
+    }
+    window.addEventListener('message', async (event)=>{
+      if (event.source !== frame.contentWindow) return;
+      if (!event.origin.endsWith('.googleusercontent.com') && event.origin !== 'https://script.google.com') return;
+      if (event.data?.type === 'PF_DASHBOARD_READY') {
+        frameReady = true;
+        sendToken();
+      }
+      if (event.data?.type === 'PF_DASHBOARD_SIGN_OUT') {
+        currentIdToken=''; currentFirebaseUser=null; frameReady=false;
+        await signOut(auth);
+        frame.src='about:blank';
+        document.getElementById('frameWrap').style.display='none';
+        document.getElementById('gate').style.display='flex';
+      }
+    });
+    loginBtn.addEventListener('click', async ()=>{
+      loginBtn.disabled=true; status.textContent='Menghubungkan ke Google...';
+      try {
+        const credential = await signInWithPopup(auth, provider);
+        currentFirebaseUser = credential.user;
+        currentIdToken = await credential.user.getIdToken(true);
+        status.textContent='Login berhasil. Membuka dashboard...';
+        showDashboard(currentIdToken);
+      } catch(err) {
+        status.textContent = err?.message || 'Login gagal. Periksa pengaturan Firebase Authentication.';
+      } finally { loginBtn.disabled=false; }
+    });
+    // Restore an existing Firebase session after refresh.
+    onAuthStateChanged(auth, async user=>{
+      if (user && !currentIdToken) {
+        currentFirebaseUser = user;
+        try { showDashboard(await user.getIdToken(true)); }
+        catch(e) { status.textContent='Sesi login perlu diperbarui.'; }
+      }
+    });
+    // Refresh token before its normal expiry and pass the new token to the Apps Script iframe.
+    setInterval(async ()=>{
+      if (!currentFirebaseUser) return;
+      try { currentIdToken = await currentFirebaseUser.getIdToken(true); sendToken(); }
+      catch(e) { status.textContent='Sesi login perlu diperbarui. Silakan masuk kembali.'; }
+    }, 45 * 60 * 1000);
+  </script>
+</body>
+</html>
